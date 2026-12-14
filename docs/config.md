@@ -42,6 +42,7 @@ extract = false              # true: `mailkit agent attach` may write attachment
 address = "admin@example.org"
 name = "Administration"      # display name in From:
 # login = "admin"            # default: the address
+# paddock_seal = "mail-admin"  # its [[seal]] name in a paddock (default mail-<handle>); per account only
 ```
 
 ## Keyring items

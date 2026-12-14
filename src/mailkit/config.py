@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# paddock's store names ([[seal]] name): [a-z0-9-]{1,32}, not starting with '-'.
+SEAL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 TLS_MODES = ("tls", "starttls", "none")
 SEND_POLICIES = ("direct", "approved")
 SECRET_BACKENDS = ("secret-service", "command")
@@ -75,6 +77,9 @@ class Account:
     seal: bool
     # True: a message deleted on the server disappears from the mirror too.
     expunge: bool
+    # Its `[[seal]] name` in a paddock's manifest: what `paddock seal open`
+    # takes when this account is used inside one (seal.py, external mode).
+    paddock_seal: str
     instance: Instance = field(repr=False, compare=False)
 
     @property
@@ -254,6 +259,10 @@ def load(path: Path | None = None) -> Instance:
         unknown = set(folders) - {"inbox", "sent", "drafts", "trash", "spam"}
         if unknown:
             raise ConfigError(f"{handle}: unknown folder keys {sorted(unknown)}")
+        paddock_seal = str(own.get("paddock_seal", f"mail-{handle}"))
+        if not SEAL_NAME_RE.match(paddock_seal):
+            raise ConfigError(f"{handle}: paddock_seal '{paddock_seal}': [a-z0-9-], 1 to 32, "
+                              "not starting with '-' (paddock's [[seal]] name)")
         keyring = a.get("keyring")
         if backend == "secret-service" and not keyring:
             raise ConfigError(f"{handle}: 'keyring' (the KeePassXC database name) is required")
@@ -269,6 +278,7 @@ def load(path: Path | None = None) -> Instance:
             sent_copy=bool(a.get("sent_copy", True)),
             seal=bool(a.get("seal", True)),
             expunge=bool(a.get("expunge", True)),
+            paddock_seal=paddock_seal,
             instance=inst,
         )
     return inst

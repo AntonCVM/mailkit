@@ -54,5 +54,25 @@ def child_env(config_path: Path) -> dict[str, str]:
     return env
 
 
+def in_paddock() -> bool:
+    """Inside a paddock (a per-project sandbox)? paddock's own test: the
+    broker's directory /run/paddock, which only paddock can mount (a user
+    cannot create it on the host: /run is root's), and a uid map that is not
+    the host's. Any other user namespace (bwrap, flatpak, `unshare -U`)
+    counts as the host.
+    MAILKIT_TEST_PADDOCK=1|0 overrides it, for tests only."""
+    forced = os.environ.get("MAILKIT_TEST_PADDOCK")
+    if forced in ("0", "1"):
+        return forced == "1"
+    try:
+        if os.path.islink("/run/paddock") or not os.path.isdir("/run/paddock"):
+            return False
+        with open("/proc/self/uid_map") as f:
+            first = f.readline().split()
+    except OSError:
+        return False
+    return bool(first) and first != ["0", "0", "4294967295"]
+
+
 def log(msg: str) -> None:
     print(msg, file=sys.stderr)

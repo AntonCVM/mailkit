@@ -181,3 +181,49 @@ Type=oneshot
 ExecCondition=mailkit keyrings --check   # locked → the run is skipped, not failed
 ExecStart=…
 ```
+
+## Inside a paddock
+
+paddock is a per-project sandbox; its `[[seal]]` mounts an
+encrypted store for the sandbox while gocryptfs runs on the host, so the passphrase
+never enters. mailkit inside one works on stores the host opened and never mounts
+anything itself ("external" mode, decided by paddock's own test: `/run/paddock` and a
+uid map that is not the host's):
+
+| Verb | On the host | In a paddock |
+|---|---|---|
+| `init` | makes the cipher directory | refused: stores are made on the host |
+| `open` | gocryptfs | already open → used; closed → `paddock seal open <name>` |
+| `close` | fusermount -u, verified | open → `paddock seal close <name>` (says so, exit 1) |
+| `status` | `paddock` = locked and not mounted here: open in a paddock | `open` = a gocryptfs is mounted at the store |
+
+`<name>` is the account's `paddock_seal` (default `mail-<handle>`). In the paddock's
+manifest, one seal per account, `at` = the account's store (`<root>/<handle>`, the
+same `root` inside as on the host), and the passphrase item as its key:
+
+```toml
+[[seal]]
+name    = "mail-admin"
+key     = "keyring"
+at      = "~/Mail/work/admin"
+keyring = { attrs = { mail = "admin@example.org", kind = "cipher" } }
+```
+
+with the cipher directory given by the host's paddock configuration (`[seals.sources]`,
+keyed by the paddock's path and the seal's name), never by the manifest.
+
+**The lock.** Both sides take the same one: an exclusive `flock` on the cipher
+directory itself, held by the gocryptfs serving it. On the host, `mailkit open`
+refuses a store a paddock has open, and a paddock refuses one mailkit has open, so
+one store is never mounted twice (two gocryptfs corrupt it; two notmuch writers, the
+index).
+
+**Passwords.** Unchanged config: the default `secret-service` backend runs
+`secret-tool lookup mail <address> kind password`, and the paddock's own Secret
+Service answers it with a `[secrets]` entry of `mode = "deliver"` with those
+attributes, read from the host's keyring at that moment (locked → nothing, the switch
+still works). Never declare `kind = "cipher"` there: the passphrase stays on the host.
+`mailkit keyrings --check` inside checks that every account's password can be read.
+
+**Network.** IMAP and SMTP are not HTTP: the paddock's `[network] reach` needs
+`internet`, or each `internet:<host>:<port>`.

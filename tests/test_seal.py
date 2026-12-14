@@ -1,6 +1,7 @@
 """The sealed store for real: gocryptfs + FUSE under /tmp. Opt-in
 (MAILKIT_TEST_FUSE=1): build sandboxes have no /dev/fuse."""
 
+import fcntl
 import os
 import shutil
 import subprocess
@@ -96,6 +97,50 @@ smtp = {{ host = "smtp.example.org", port = 465 }}
         finally:
             p.kill()
             p.wait()
+        self.assertEqual(run("close", "box")[0], 0)
+
+    def _lock_is_free(self) -> bool:
+        fd = os.open(self.tmp / "Mail/.cipher/box", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    def test_the_mount_holds_paddocks_lock(self):
+        """gocryptfs keeps the flock while it serves, after mailkit has
+        exited, and lets it go at unmount (what paddock's opener checks)."""
+        self.assertEqual(run("init", "box")[0], 0)
+        self.assertTrue(self._lock_is_free())
+        self.assertEqual(run("open", "box")[0], 0)
+        self.assertFalse(self._lock_is_free(), "the mount must hold the lock")
+        rc, out, _ = run("status", "--json")
+        self.assertIn('"state": "open"', out)
+        self.assertEqual(run("close", "box")[0], 0)
+        self.assertTrue(self._lock_is_free(), "unmounted: the lock is free again")
+
+    def test_a_store_locked_elsewhere_is_never_mounted(self):
+        """As if a paddock had it open: the host's mailkit refuses, says
+        where, and does not call it closed."""
+        self.assertEqual(run("init", "box")[0], 0)
+        fd = os.open(self.tmp / "Mail/.cipher/box", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            rc, out, err = run("open", "box")
+            self.assertEqual(rc, 1)
+            self.assertIn("open in a paddock", err)
+            self.assertFalse(os.path.ismount(self.mnt))
+            rc, out, _ = run("status", "--json")
+            self.assertIn('"state": "paddock"', out)
+            rc, _, err = run("close", "box")
+            self.assertEqual(rc, 1)
+            self.assertIn("paddock seal close mail-box", err)
+        finally:
+            os.close(fd)
+        self.assertEqual(run("open", "box")[0], 0)
+        self.assertTrue(os.path.ismount(self.mnt))
         self.assertEqual(run("close", "box")[0], 0)
 
 

@@ -118,12 +118,18 @@ def cmd_close(args) -> int:
 def cmd_status(args) -> int:
     inst = _inst()
     rows = []
+    inside = seal.in_paddock()
     for a in inst.accounts.values():
         st = seal.state(a)
+        if st == seal.OPEN and inside:
+            seal.require_open(a)  # makes the tree of a store the host just opened
         drafts = len(outbox.entries(a)) if st in (seal.OPEN, seal.PLAIN) else None
         if drafts is not None:
             _warn_dateless(a)
-        size = seal.du(a.cipher_dir if a.seal else a.mountpoint) if st != seal.UNINIT else "-"
+        if st == seal.UNINIT or (st == seal.CLOSED and inside):
+            size = "-"  # in a paddock the cipher directory stays on the host
+        else:
+            size = seal.du(a.mountpoint if inside or not a.seal else a.cipher_dir)
         rows.append({"account": a.handle, "address": a.address, "state": st, "size": size,
                      "drafts": drafts, "keyring": a.keyring, "store": str(a.mountpoint)})
     if args.json:
@@ -198,7 +204,13 @@ def cmd_keyrings(args) -> int:
     if args.check:
         # The switch, as an exit code, for timers and scripts: quiet, and no
         # Secret Service at all counts as locked.
-        want = args.names or sorted({a.keyring for a in _inst().accounts.values() if a.keyring})
+        inst = _inst()
+        if seal.in_paddock() and not args.names:
+            # In a paddock the collections are the paddock's own (one, its
+            # [secrets] deliver entries), never the host's databases: the
+            # switch is whether every account's password can be read now.
+            return 0 if all(secrets.exists(a, "password") for a in inst.accounts.values()) else 1
+        want = args.names or sorted({a.keyring for a in inst.accounts.values() if a.keyring})
         try:
             state = {label: locked for _, label, locked in secrets.collections()}
         except MailkitError:
@@ -496,7 +508,11 @@ def cmd_config(args) -> int:
     for a in inst.accounts.values():
         print(f"\n[{a.handle}] {a.from_header}")
         print(f"  imap {a.imap.host}:{a.imap.port} {a.imap.tls} · smtp {a.smtp.host}:{a.smtp.port} {a.smtp.tls}")
-        print(f"  store {a.mountpoint} ({'sealed: ' + str(a.cipher_dir) if a.seal else 'plain'})")
+        if a.seal and seal.in_paddock():
+            sealed = f"sealed: the host's; paddock seal open {a.paddock_seal}"
+        else:
+            sealed = f"sealed: {a.cipher_dir}" if a.seal else "plain"
+        print(f"  store {a.mountpoint} ({sealed})")
         print(f"  notmuch profile {a.profile} · keyring {a.keyring or '-'}")
         print(f"  folders {a.folders} · sent_copy={a.sent_copy} · expunge={a.expunge}")
     ag = inst.agent

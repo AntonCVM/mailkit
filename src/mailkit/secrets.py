@@ -19,7 +19,7 @@ import shlex
 import subprocess
 
 from .config import Account
-from .util import MailkitError
+from .util import MailkitError, in_paddock
 
 KINDS = ("password", "cipher")
 
@@ -44,6 +44,14 @@ def get(account: Account, kind: str = "password") -> str:
     if r.returncode != 0 or not value:
         if inst.secret_backend == "command":
             raise MailkitError(f"{what} failed: {r.stderr.strip() or 'empty output'}")
+        if in_paddock():
+            # The paddock's Secret Service serves only its [secrets] deliver
+            # entries, each read from the host's keyring at that moment.
+            raise MailkitError(
+                f"no {what} — the host's KeePassXC database '{account.keyring}' is locked, or the "
+                f"paddock's manifest has no [secrets] deliver entry with attrs "
+                f"{{ mail = \"{account.address}\", kind = \"{kind}\" }} (paddock allow)"
+            )
         raise MailkitError(
             f"no {what} — its KeePassXC database '{account.keyring}' is locked, "
             f"or the item was never stored (mailkit secret set {account.handle} {kind})"
@@ -56,6 +64,8 @@ def store(account: Account, kind: str, value: str | None = None) -> None:
     inst = account.instance
     if inst.secret_backend != "secret-service":
         raise MailkitError("secrets.backend = 'command' is read-only: store the secret with that tool")
+    if in_paddock():
+        raise MailkitError("in a paddock the keyring is the host's and read-only: store it on the host")
     if kind not in KINDS:
         raise MailkitError(f"secret kind is one of {KINDS}, got '{kind}'")
     col = collection_path(account.keyring or "")
