@@ -81,7 +81,9 @@ def ensure(a: Account) -> None:
     An empty index is the honest state of a store nothing was synced into."""
     write_profile(a)
     if not (a.mountpoint / ".notmuch" / "xapian").is_dir():
-        subprocess.run(["notmuch", "new", "--quiet"], env=env(a), capture_output=True)
+        r = subprocess.run(["notmuch", "new", "--quiet"], env=env(a), capture_output=True, text=True)
+        if r.returncode != 0:
+            raise MailkitError(f"{a.handle}: notmuch new failed: {(r.stderr or r.stdout).strip()}")
 
 
 def run(a: Account, *args: str, input: str | None = None, check: bool = True) -> str:

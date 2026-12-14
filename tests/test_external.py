@@ -220,6 +220,19 @@ class ExternalTest(Base):
             self.assertIn("made on the host", err)
 
 
+class IndexTest(Base):
+    def test_a_failed_first_index_says_why(self):
+        # Before: ensure() dropped notmuch's error, and the next call said
+        # only "Cannot open database" (seen in a paddock, where the cause was
+        # a lock file notmuch could not create).
+        from mailkit import index
+
+        failed = subprocess.CompletedProcess([], 1, "", "Unable to get write lock: Permission denied")
+        with mock.patch("subprocess.run", return_value=failed):
+            with self.assertRaisesRegex(MailkitError, "notmuch new failed: Unable to get write lock"):
+                index.ensure(self.box)
+
+
 class SecretsInsideTest(Base):
     def test_keyrings_check_is_whether_passwords_read(self):
         with self.inside():
