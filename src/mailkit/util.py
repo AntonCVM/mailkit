@@ -60,9 +60,10 @@ def in_paddock() -> bool:
     cannot create it on the host: /run is root's), and a uid map that is not
     the host's. Any other user namespace (bwrap, flatpak, `unshare -U`)
     counts as the host.
-    MAILKIT_TEST_PADDOCK=1|0 overrides it, for tests only."""
+    For the test suite only: with MAILKIT_TEST=1, MAILKIT_TEST_PADDOCK=1|0
+    overrides it (alone, it is ignored: not a switch for normal use)."""
     forced = os.environ.get("MAILKIT_TEST_PADDOCK")
-    if forced in ("0", "1"):
+    if os.environ.get("MAILKIT_TEST") == "1" and forced in ("0", "1"):
         return forced == "1"
     try:
         if os.path.islink("/run/paddock") or not os.path.isdir("/run/paddock"):

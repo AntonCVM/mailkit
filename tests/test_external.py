@@ -74,7 +74,7 @@ class Base(unittest.TestCase):
             f.write(f"{n} 1 0:{n} / {esc} rw,nosuid master:{n} - {fstype} src rw\n")
 
     def inside(self, on: bool = True):
-        return mock.patch.dict(os.environ, {"MAILKIT_TEST_PADDOCK": "1" if on else "0"})
+        return mock.patch.dict(os.environ, {"MAILKIT_TEST": "1", "MAILKIT_TEST_PADDOCK": "1" if on else "0"})
 
     def cli(self, *argv) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -122,9 +122,16 @@ class MountTableTest(Base):
 
 class DetectTest(unittest.TestCase):
     def test_override(self):
-        with mock.patch.dict(os.environ, {"MAILKIT_TEST_PADDOCK": "1"}):
+        with mock.patch.dict(os.environ, {"MAILKIT_TEST": "1", "MAILKIT_TEST_PADDOCK": "1"}):
             self.assertTrue(seal.in_paddock())
-        with mock.patch.dict(os.environ, {"MAILKIT_TEST_PADDOCK": "0"}):
+        with mock.patch.dict(os.environ, {"MAILKIT_TEST": "1", "MAILKIT_TEST_PADDOCK": "0"}):
+            self.assertFalse(seal.in_paddock())
+
+    def test_override_is_ignored_outside_the_test_suite(self):
+        env = {k: v for k, v in os.environ.items() if k != "MAILKIT_TEST"}
+        env["MAILKIT_TEST_PADDOCK"] = "1"
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("os.path.isdir", return_value=False):
             self.assertFalse(seal.in_paddock())
 
     def test_host_without_run_paddock(self):
